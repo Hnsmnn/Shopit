@@ -209,6 +209,7 @@ function parseRecipeHtml(html, sourceUrl = '') {
     steps,
     tip: yieldTxt ? `Menge laut Rezept: ${yieldTxt}.` : '',
     source: sourceUrl,
+    course: typeof guessCourse === 'function' ? guessCourse(name, [].concat(node && node.recipeCategory || []).map(cleanText).join(' ')) : undefined,
   };
 }
 

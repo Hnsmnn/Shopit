@@ -21,7 +21,11 @@
         {
           "name": "images",
           "accept": [
-            "image/*"
+            "image/*",
+            "text/plain",
+            ".txt",
+            "application/json",
+            ".json"
           ]
         }
       ]

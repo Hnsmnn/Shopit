@@ -1,9 +1,9 @@
 // Shopit offline support.
 // App-Dateien: zuerst Netzwerk (damit Updates automatisch ankommen),
 // ohne Verbindung aus dem Cache.
-const CACHE = 'shopit-v7';
+const CACHE = 'shopit-v8';
 const ASSETS = [
-  './', './index.html', './style.css', './categories.js', './recipes-vegan.js', './import.js', './ocr.js', './app.js',
+  './', './index.html', './style.css', './categories.js', './recipes-vegan.js', './import.js', './ocr.js', './share.js', './app.js',
   './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
 ];
 const NETWORK_TIMEOUT = 3500;
@@ -57,7 +57,7 @@ async function handleShare(request) {
     const images = form.getAll('images').filter((f) => f && typeof f !== 'string' && f.size);
     if (images.length) {
       const cache = await caches.open(SHARE_CACHE);
-      await Promise.all(images.slice(0, 10).map((f, i) => cache.put(`./shared-image-${i}`, new Response(f, { headers: { 'Content-Type': f.type || 'image/jpeg' } }))));
+      await Promise.all(images.slice(0, 10).map((f, i) => cache.put(`./shared-image-${i}`, new Response(f, { headers: { 'Content-Type': f.type || (/\.(txt|json)$/i.test(f.name || '') ? 'text/plain' : 'image/jpeg') } }))));
       back.searchParams.set('shared-images', String(Math.min(images.length, 10)));
     }
   } catch (e) { /* ungültige Daten: App trotzdem öffnen */ }

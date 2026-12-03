@@ -351,3 +351,19 @@ main { padding: 12px 16px calc(96px + var(--bottom)); max-width: 640px; margin: 
 .photo-btns button { width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font-size: 16px; }
 .photo-btns button:disabled { opacity: .3; }
 .photo-list.busy { opacity: .6; pointer-events: none; }
+/* Filter für Gericht-Kategorien und Standards */
+.filter-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 10px; padding: 2px 16px; scrollbar-width: none; }
+.filter-chips::-webkit-scrollbar { display: none; }
+.fchip { flex: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 8px 12px; font-size: 14px; white-space: nowrap; }
+.fchip span { opacity: .6; font-size: 12px; margin-left: 2px; }
+.fchip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.fchip.active span { opacity: .85; }
+/* Neue Liste: Art wählen */
+.kind-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+.kind-pick label { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 15px; }
+.kind-pick label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+/* Standards als Packliste: keine Supermarkt-Kategorien */
+.editor.pack-mode .ing-row select[name=cat] { display: none; }
+/* Teilen */
+.share-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px 14px; }
+.share-opt span { font-size: 13px; color: var(--muted); font-weight: 400; }

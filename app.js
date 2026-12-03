@@ -12,6 +12,47 @@ const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+/* ---------- Gericht-Kategorien und Listenarten ---------- */
+
+const COURSES = [
+  { id: 'main', name: 'Hauptgericht', ico: '🍲' },
+  { id: 'breakfast', name: 'Frühstück', ico: '🥣' },
+  { id: 'baking', name: 'Backen', ico: '🥖' },
+  { id: 'dessert', name: 'Dessert', ico: '🍮' },
+  { id: 'salad', name: 'Salat & Beilage', ico: '🥗' },
+  { id: 'soup', name: 'Suppe', ico: '🍜' },
+  { id: 'snack', name: 'Snack', ico: '🥨' },
+];
+const courseById = (id) => COURSES.find((c) => c.id === id) || COURSES[0];
+
+// Kategorie aus dem Namen erraten (für bestehende und importierte Gerichte)
+function guessCourse(name, hint = '') {
+  const n = `${norm(name)} ${norm(hint)}`;
+  if (/(flammkuchen|pizza|quiche|lasagne|auflauf|gratin)/.test(norm(name))) return 'main';
+  if (/(frühstück|fruehstueck|breakfast|pancake|porridge|oats|haferbrei|müsli|muesli|granola|smoothie|rührtofu|ruehrtofu|french toast|aufstrich)/.test(n)) return 'breakfast';
+  if (/(kuchen|torte|brot\b|brot$|bananenbrot|brötchen|muffin|cupcake|keks|cookie|plätzchen|brownie|schnecke|zopf|waffel|scone|tarte|baking|gebäck|backen)/.test(n)) return 'baking';
+  if (/(dessert|nachtisch|mousse|pudding|tiramisu|crumble|\beis\b|sorbet|panna cotta|creme brulee|milchreis|kompott)/.test(n)) return 'dessert';
+  if (/(suppe|eintopf|soup|chowder|gazpacho)/.test(n)) return 'soup';
+  if (/(salat|salad|beilage|side dish|dip\b|hummus)/.test(n)) return 'salad';
+  if (/(snack|riegel|energy ball|chips|cracker|fingerfood|appetizer|vorspeise)/.test(n)) return 'snack';
+  return 'main';
+}
+
+const LIST_KINDS = {
+  shop: { name: 'Einkaufsliste', ico: '🛒', noun: 'Artikel', add: 'Artikel hinzufügen', finish: 'Einkauf abschließen', finished: 'Einkauf abgeschlossen 🎉' },
+  pack: { name: 'Packliste', ico: '🎒', noun: 'Sachen', add: 'Sache hinzufügen', finish: 'Packen abschließen', finished: 'Alles gepackt 🎉' },
+};
+const listKind = (l) => (l && l.kind === 'pack' ? 'pack' : 'shop');
+
+function samplePackStandard() {
+  const it = (name) => ({ id: uid(), name, qty: '', optional: false });
+  return {
+    id: uid(), type: 'standard', kind: 'pack', name: 'Wochenendtrip', duration: null, lastAdded: null, steps: [], tip: '',
+    ingredients: ['Ausweis', 'Geldbeutel', 'Handy-Ladekabel', 'Zahnbürste', 'Zahnpasta', 'Duschgel', 'Deo',
+      'Unterwäsche', 'Socken', 'T-Shirts', 'Pullover', 'Schlafanzug', 'Medikamente'].map(it),
+  };
+}
+
 function sampleRecipes() {
   const ing = (name, qty = '', optional = false) => ({ id: uid(), name, qty, optional });
   return [
@@ -31,14 +72,16 @@ function defaultState() {
     version: 1,
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     learned: {}, // Artikelname -> Kategorie-ID (vom Nutzer festgelegt)
-    lists: [{ id: listId, name: 'Einkaufsliste', items: [] }],
+    lists: [{ id: listId, name: 'Einkaufsliste', kind: 'shop', items: [] }],
     activeListId: listId,
     recipes: sampleRecipes(),
     sort: { recipe: 'alpha', standard: 'alpha' },
     suggestions: null, // Vorschlagsliste für Artikel/Zutaten (wird beim Laden befüllt)
     suggestHidden: [], // vom Nutzer entfernte Vorschläge (nicht wieder automatisch aufnehmen)
     suggestAuto: true, // neue Artikel automatisch als Vorschlag übernehmen
-    packs: [], // bereits importierte Rezeptsammlungen
+    packs: [], // bereits importierte Rezeptsammlungen und erledigte Umstellungen
+    recipeFilter: 'all', // angezeigte Gericht-Kategorie
+    standardFilter: 'all', // angezeigte Art von Standards (shop/pack)
     backup: { lastAt: 0, since: Date.now(), intervalDays: 7, snoozeUntil: 0 },
   };
 }
@@ -103,6 +146,19 @@ function normalizeState(s) {
   importSteps(st);
   st.recipes.forEach((r) => { if (!Array.isArray(r.steps)) r.steps = []; if (typeof r.tip !== 'string') r.tip = ''; });
   st.cook = { autoRead: false, ...(st.cook || {}) };
+  // Listenarten und Gericht-Kategorien (Version 2.4)
+  st.lists.forEach((l) => { if (l.kind !== 'pack') l.kind = 'shop'; if (!Array.isArray(l.items)) l.items = []; });
+  st.recipes.forEach((r) => {
+    if (r.type === 'recipe' && !COURSES.some((c) => c.id === r.course)) r.course = guessCourse(r.name);
+    if (r.type === 'standard' && r.kind !== 'pack') r.kind = 'shop';
+  });
+  if (!st.packs.includes('packliste-v1')) {
+    if (!st.lists.some((l) => l.kind === 'pack')) st.lists.push({ id: uid(), name: 'Packliste', kind: 'pack', items: [] });
+    if (!st.recipes.some((r) => r.type === 'standard' && r.kind === 'pack')) st.recipes.push(samplePackStandard());
+    st.packs.push('packliste-v1');
+  }
+  if (!['all', ...COURSES.map((c) => c.id)].includes(st.recipeFilter)) st.recipeFilter = 'all';
+  if (!['all', 'shop', 'pack'].includes(st.standardFilter)) st.standardFilter = 'all';
   if (!Array.isArray(st.suggestions)) {
     // Erstbefüllung aus allen bekannten Artikeln und Zutaten
     const names = new Map();
@@ -225,6 +281,31 @@ function openDialog(html, setup) {
     };
     el.addEventListener('click', (e) => { if (e.target === el) done(null); });
     setup(el.firstElementChild, done);
+  });
+}
+
+function askNewList() {
+  return openDialog(`
+    <h3>Neue Liste</h3>
+    <form>
+      <div class="kind-pick">
+        <label><input type="radio" name="kind" value="shop" checked> 🛒 Einkaufsliste</label>
+        <label><input type="radio" name="kind" value="pack"> 🎒 Packliste</label>
+      </div>
+      <input class="input" name="v" placeholder="z. B. Drogerie" autocomplete="off">
+      <div class="btn-row"><button type="button" class="btn ghost" data-x>Abbrechen</button>
+      <button class="btn primary">Anlegen</button></div>
+    </form>`, (box, done) => {
+    const f = $('form', box);
+    setTimeout(() => f.v.focus(), 50);
+    f.addEventListener('change', () => { f.v.placeholder = f.kind.value === 'pack' ? 'z. B. Urlaub Italien' : 'z. B. Drogerie'; });
+    $('[data-x]', box).onclick = () => done(null);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const name = f.v.value.trim();
+      if (!name) { f.v.focus(); return; }
+      done({ name, kind: f.kind.value });
+    };
   });
 }
 
@@ -423,7 +504,7 @@ function restoreFromText(text) {
 
 /* ================= Rendering ================= */
 
-const TITLES = { list: 'Einkaufsliste', recipe: 'Gerichte', standard: 'Standardeinkäufe', settings: 'Mehr' };
+const TITLES = { list: 'Einkaufsliste', recipe: 'Gerichte', standard: 'Standards', settings: 'Mehr' };
 
 function render() {
   // Fokus & Eingabe erhalten, damit Tippen beim Neuzeichnen nicht unterbrochen wird.
@@ -431,7 +512,7 @@ function render() {
   const focusId = active && active.id && $('#main').contains(active) ? active.id : null;
   const selStart = focusId && active.selectionStart;
 
-  $('#title').textContent = TITLES[ui.view];
+  $('#title').textContent = ui.view === 'list' ? LIST_KINDS[listKind(activeList())].name : TITLES[ui.view];
   $$('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.view === ui.view));
   const main = $('#main');
   const banner = ui.view === 'settings' ? '' : renderBackupBanner();
@@ -452,13 +533,17 @@ function render() {
 
 function renderListView() {
   const list = activeList();
+  const kind = LIST_KINDS[listKind(list)];
   const now = Date.now();
   const visible = list.items.filter((i) => !isHidden(i, now));
   const done = list.items.filter((i) => isHidden(i, now));
 
-  const groups = state.categories
-    .map((c) => ({ c, items: visible.filter((i) => (catById(i.cat) ? i.cat : 'other') === c.id) }))
-    .filter((g) => g.items.length);
+  // Packlisten: ohne Supermarkt-Kategorien, in der Reihenfolge des Hinzufügens
+  const groups = listKind(list) === 'pack'
+    ? (visible.length ? [{ c: null, items: visible }] : [])
+    : state.categories
+      .map((c) => ({ c, items: visible.filter((i) => (catById(i.cat) ? i.cat : 'other') === c.id) }))
+      .filter((g) => g.items.length);
 
   const itemRow = (i) => `
     <div class="item ${i.checked ? 'checked' : ''}" data-id="${i.id}">
@@ -473,14 +558,14 @@ function renderListView() {
   return `
     <div class="listbar">
       <select id="listSelect" class="input">
-        ${state.lists.map((l) => `<option value="${l.id}" ${l.id === list.id ? 'selected' : ''}>${esc(l.name)} (${l.items.filter((i) => !i.checked).length})</option>`).join('')}
+        ${state.lists.map((l) => `<option value="${l.id}" ${l.id === list.id ? 'selected' : ''}>${LIST_KINDS[listKind(l)].ico} ${esc(l.name)} (${l.items.filter((i) => !i.checked).length})</option>`).join('')}
         <option value="__new">＋ Neue Liste…</option>
       </select>
       <button class="icon-btn" data-act="listMenu" aria-label="Liste bearbeiten">⋯</button>
     </div>
     <div class="add-wrap" data-suggest-scope>
       <form id="addForm" class="addrow">
-        <input id="addName" class="input" placeholder="Artikel hinzufügen" autocomplete="off" autocorrect="off" data-suggest enterkeyhint="done">
+        <input id="addName" class="input" placeholder="${kind.add}" autocomplete="off" autocorrect="off" data-suggest enterkeyhint="done">
         <input id="addQty" class="input qty-input" placeholder="Menge" autocomplete="off" data-suggest-next>
         <button class="btn primary add-btn" aria-label="Hinzufügen">＋</button>
       </form>
@@ -488,22 +573,24 @@ function renderListView() {
     </div>
     ${groups.length ? groups.map((g) => `
       <section class="group">
-        <h2 class="group-title">${esc(g.c.name)}</h2>
+        ${g.c ? `<h2 class="group-title">${esc(g.c.name)}</h2>` : ''}
         ${g.items.map(itemRow).join('')}
       </section>`).join('') : `
       <div class="empty">
-        <div class="empty-ico">🧺</div>
-        <p>${done.length ? 'Alles erledigt!' : 'Die Liste ist leer.'}</p>
-        <p class="muted">Füge oben Artikel hinzu oder übernimm Zutaten aus deinen Gerichten.</p>
+        <div class="empty-ico">${listKind(list) === 'pack' ? '🎒' : '🧺'}</div>
+        <p>${done.length ? (listKind(list) === 'pack' ? 'Alles eingepackt!' : 'Alles erledigt!') : 'Die Liste ist leer.'}</p>
+        <p class="muted">${listKind(list) === 'pack'
+          ? 'Füge oben Sachen hinzu oder übernimm eine Packliste aus „Standards“.'
+          : 'Füge oben Artikel hinzu oder übernimm Zutaten aus deinen Gerichten.'}</p>
       </div>`}
     ${done.length ? `
       <section class="done">
         <button class="done-toggle" data-act="toggleDone">
-          ${ui.doneOpen ? '▾' : '▸'} Erledigt (${done.length})
+          ${ui.doneOpen ? '▾' : '▸'} ${listKind(list) === 'pack' ? 'Eingepackt' : 'Erledigt'} (${done.length})
           <span class="muted">– antippen zum Wiederherstellen</span>
         </button>
         ${ui.doneOpen ? done.map(itemRow).join('') : ''}
-        <button class="btn danger wide" data-act="finish">Einkauf abschließen</button>
+        <button class="btn danger wide" data-act="finish">${kind.finish}</button>
       </section>` : ''}
   `;
 }
@@ -534,15 +621,30 @@ function renderRecipeView(type) {
   let sort = state.sort[type];
   if (!sortKeys(type).includes(sort)) sort = 'alpha';
   const q = norm(ui.search[type]);
-  const items = state.recipes
-    .filter((r) => r.type === type)
+  const all = state.recipes.filter((r) => r.type === type);
+  // Filter: Gericht-Kategorie bzw. Art des Standards
+  const filterKey = type === 'recipe' ? 'recipeFilter' : 'standardFilter';
+  const filter = state[filterKey];
+  const groupOf = (r) => (type === 'recipe' ? r.course : r.kind);
+  const chips = type === 'recipe'
+    ? COURSES.map((c) => ({ id: c.id, label: `${c.ico} ${c.name}` }))
+    : [{ id: 'shop', label: '🛒 Einkauf' }, { id: 'pack', label: '🎒 Packlisten' }];
+  const counts = {};
+  all.forEach((r) => { counts[groupOf(r)] = (counts[groupOf(r)] || 0) + 1; });
+  const items = all
+    .filter((r) => filter === 'all' || groupOf(r) === filter)
     .filter((r) => !q || norm(r.name).includes(q) || r.ingredients.some((i) => norm(i.name).includes(q)))
     .sort(SORTS[sort].fn);
-  const noun = type === 'recipe' ? 'Gericht' : 'Standardeinkauf';
+  const noun = type === 'recipe' ? 'Gericht' : 'Standard';
 
   return `
     <input id="search-${type}" class="input search" type="search" placeholder="Suchen…" value="${esc(ui.search[type])}" data-search="${type}">
     ${type === 'recipe' ? '<button class="btn ghost wide import-btn" data-act="importRecipe">📥 Rezept importieren (Website, Foto)</button>' : ''}
+    <div class="filter-chips" role="tablist">
+      <button class="fchip ${filter === 'all' ? 'active' : ''}" data-filter="all">Alle <span>${all.length}</span></button>
+      ${chips.filter((c) => counts[c.id] || filter === c.id || type === 'standard').map((c) => `
+        <button class="fchip ${filter === c.id ? 'active' : ''}" data-filter="${c.id}">${c.label} <span>${counts[c.id] || 0}</span></button>`).join('')}
+    </div>
     <div class="segmented">
       ${sortKeys(type).map((k) => `<button data-sort="${k}" class="${k === sort ? 'active' : ''}">${SORTS[k].label}</button>`).join('')}
     </div>
@@ -551,8 +653,10 @@ function renderRecipeView(type) {
         <div class="card-main" data-act="${type === 'recipe' ? 'viewRecipe' : 'addRecipe'}">
           <div class="card-title">${esc(r.name)}</div>
           <div class="card-meta">
+            ${type === 'recipe' && filter === 'all' ? `<span>${courseById(r.course).ico} ${esc(courseById(r.course).name)}</span>` : ''}
+            ${type === 'standard' && filter === 'all' ? `<span>${r.kind === 'pack' ? '🎒 Packliste' : '🛒 Einkauf'}</span>` : ''}
             ${type === 'recipe' ? `<span>⏱ ${r.duration ? `${r.duration} min` : '–'}</span>` : ''}
-            <span>${r.ingredients.length} ${type === 'recipe' ? 'Zutaten' : 'Artikel'}</span>
+            <span>${r.ingredients.length} ${type === 'recipe' ? 'Zutaten' : r.kind === 'pack' ? 'Sachen' : 'Artikel'}</span>
             <span>${relDays(r.lastAdded)}</span>
           </div>
         </div>
@@ -561,8 +665,8 @@ function renderRecipeView(type) {
       </div>`).join('') : `
       <div class="empty">
         <div class="empty-ico">${type === 'recipe' ? '🍲' : '📦'}</div>
-        <p>${q ? 'Nichts gefunden.' : `Noch kein ${noun} gespeichert.`}</p>
-        ${q ? '' : `<p class="muted">Tippe auf ＋, um ${type === 'recipe' ? 'ein Gericht' : 'einen Standardeinkauf'} anzulegen.</p>`}
+        <p>${q || filter !== 'all' ? 'Nichts gefunden.' : `Noch kein ${noun} gespeichert.`}</p>
+        ${q ? '' : `<p class="muted">Tippe auf ＋, um ${type === 'recipe' ? 'ein Gericht' : filter === 'pack' ? 'eine Packliste' : 'einen Standard'} anzulegen.</p>`}
       </div>`}
     <button class="fab" data-act="newRecipe" aria-label="${noun} anlegen">＋</button>
   `;
@@ -617,7 +721,7 @@ function renderSettings() {
       <b>Android (Chrome):</b> Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.</p>
       <p class="muted">Danach startet Shopit wie eine normale App und funktioniert auch offline.</p>
     </section>`}
-    <p class="muted center">Shopit 2.3.2</p>
+    <p class="muted center">Shopit 2.4</p>
   `;
 }
 
@@ -639,6 +743,7 @@ function openImportDialog(initialUrl = '') {
         <button class="btn primary" data-load>Laden</button>
       </div>
       <button type="button" class="btn ghost wide photo-btn" data-photo>📷 Aus Foto oder Screenshot</button>
+      <label class="btn ghost wide file-btn">📄 Aus Shopit-Datei<input type="file" accept=".txt,.json,text/plain,application/json" hidden data-shopitfile></label>
       <button type="button" class="link-btn" data-paste>Klappt nicht? Rezepttext einfügen</button>
     </form>`, (box, done) => {
     const form = $('form', box);
@@ -649,6 +754,15 @@ function openImportDialog(initialUrl = '') {
     $('[data-x]', box).onclick = () => done(null);
     $('[data-paste]', box).onclick = () => { done(null); openPasteDialog(firstUrl(input.value)); };
     $('[data-photo]', box).onclick = () => { done(null); openPhotoDialog({ url: firstUrl(input.value) }); };
+    $('[data-shopitfile]', box).onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const recipe = parseShopitRecipe(await file.text());
+      if (!recipe) { status.hidden = false; status.textContent = 'Das ist keine Shopit-Rezeptdatei.'; return; }
+      done(true);
+      openRecipeEditor('recipe', null, { prefill: recipe });
+    };
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (busy) return;
@@ -690,7 +804,7 @@ function openPasteDialog(url = '', { text = '', title = 'Rezepttext einfügen', 
       const value = $('textarea', box).value;
       if (!value.trim()) return;
       done(true);
-      openRecipeEditor('recipe', null, { prefill: parseRecipeText(value, url, { fromPhoto }) });
+      openRecipeEditor('recipe', null, { prefill: parseShopitRecipe(value) || parseRecipeText(value, url, { fromPhoto }) });
     };
   });
 }
@@ -815,7 +929,7 @@ async function takeSharedImages(n) {
       const res = await cache.match(key);
       if (res) {
         const blob = await res.blob();
-        files.push(new File([blob], `bild-${i + 1}`, { type: blob.type || 'image/jpeg' }));
+        files.push(new File([blob], `datei-${i + 1}`, { type: blob.type || res.headers.get('Content-Type') || 'image/jpeg' }));
       }
       await cache.delete(key);
     }
@@ -834,8 +948,15 @@ async function handleSharedLink() {
   render();
   if (imageCount) {
     const files = await takeSharedImages(imageCount);
-    if (files.length) { openPhotoDialog({ url, files }); return; }
-    toast('Das geteilte Bild konnte nicht geöffnet werden.');
+    // Geteilte Shopit-Rezeptdatei (z. B. aus WhatsApp)
+    const textFile = files.find((f) => !/^image\//.test(f.type));
+    if (textFile) {
+      const recipe = parseShopitRecipe(await textFile.text());
+      if (recipe) { openRecipeEditor('recipe', null, { prefill: recipe }); return; }
+    }
+    const images = files.filter((f) => /^image\//.test(f.type));
+    if (images.length) { openPhotoDialog({ url, files: images }); return; }
+    toast(textFile ? 'Diese Datei ist kein Shopit-Rezept.' : 'Das geteilte Bild konnte nicht geöffnet werden.');
     return;
   }
   const plain = text.replace(url, '').trim();
@@ -860,6 +981,7 @@ function openRecipeView(recipe) {
     view.innerHTML = `
       <h2>${esc(r.name)}</h2>
       <div class="card-meta">
+        <span>${courseById(r.course).ico} ${esc(courseById(r.course).name)}</span>
         <span>⏱ ${r.duration ? `${r.duration} min` : '–'}</span>
         <span>${r.ingredients.length} Zutaten</span>
         <span>${relDays(r.lastAdded)}</span>
@@ -880,6 +1002,7 @@ function openRecipeView(recipe) {
       ${r.source ? `<p class="source-link">Quelle: <a href="${esc(r.source)}" target="_blank" rel="noopener noreferrer">${esc(hostOf(r.source))} ↗</a></p>` : ''}
       <div class="btn-row sticky">
         <button class="btn ghost" data-edit>✎ Bearbeiten</button>
+        <button class="btn ghost" data-share>📤 Teilen</button>
         <button class="btn primary" data-x>Schließen</button>
       </div>`;
   };
@@ -888,6 +1011,7 @@ function openRecipeView(recipe) {
     if (e.target.closest('[data-x]')) closeSheet();
     else if (e.target.closest('[data-tolist]')) openAddRecipeSheet(recipe, draw);
     else if (e.target.closest('[data-cook]')) openCookMode(recipe);
+    else if (e.target.closest('[data-share]')) openShareSheet(recipe);
     else if (e.target.closest('[data-edit]')) openRecipeEditor(recipe.type, recipe, { onSaved: draw, onDeleted: true });
   });
 }
@@ -1130,10 +1254,13 @@ function openCookMode(recipe) {
 /* ================= Rezept: zur Liste hinzufügen ================= */
 
 function openAddRecipeSheet(recipe, onAdded) {
+  // Passende Liste vorauswählen: Packlisten-Standards in eine Packliste, sonst in eine Einkaufsliste
+  const want = recipe.type === 'standard' && recipe.kind === 'pack' ? 'pack' : 'shop';
+  const target = listKind(activeList()) === want ? activeList() : (state.lists.find((l) => listKind(l) === want) || activeList());
   const box = openSheet(`
     <h2>${esc(recipe.name)}</h2>
     <label class="field"><span>Zu Liste hinzufügen</span>
-      <select class="input" name="target">${state.lists.map((l) => `<option value="${l.id}" ${l.id === state.activeListId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+      <select class="input" name="target">${state.lists.map((l) => `<option value="${l.id}" ${l.id === target.id ? 'selected' : ''}>${LIST_KINDS[listKind(l)].ico} ${esc(l.name)}</option>`).join('')}</select>
     </label>
     <div class="ing-pick">
       ${recipe.ingredients.map((i, idx) => `
@@ -1152,7 +1279,8 @@ function openAddRecipeSheet(recipe, onAdded) {
   const update = () => {
     const n = $$('input[data-i]:checked', box).length;
     const btn = $('[data-add]', box);
-    btn.textContent = n === 1 ? '1 Artikel hinzufügen' : `${n} Artikel hinzufügen`;
+    const pack = listKind(state.lists.find((l) => l.id === $('select[name=target]', box).value)) === 'pack';
+    btn.textContent = pack ? (n === 1 ? '1 Sache hinzufügen' : `${n} Sachen hinzufügen`) : `${n} Artikel hinzufügen`;
     btn.disabled = n === 0;
   };
   box.addEventListener('change', update);
@@ -1167,7 +1295,7 @@ function openAddRecipeSheet(recipe, onAdded) {
     closeSheet();
     render();
     if (onAdded) onAdded();
-    toast(`${chosen.length} Artikel zu „${list.name}“ hinzugefügt`);
+    toast(`${chosen.length} ${listKind(list) === 'pack' ? (chosen.length === 1 ? 'Sache' : 'Sachen') : 'Artikel'} zu „${list.name}“ hinzugefügt`);
   };
 }
 
@@ -1207,22 +1335,34 @@ function stepRow(st = { title: '', text: '' }) {
 function openRecipeEditor(type, recipe = null, { onSaved, onDeleted, prefill } = {}) {
   const isNew = !recipe;
   const r = recipe || {
-    type, name: '', duration: null, ingredients: [], steps: [], tip: '', source: '', ...(prefill || {}),
+    type, name: '', duration: null, ingredients: [], steps: [], tip: '', source: '',
+    course: state.recipeFilter !== 'all' ? state.recipeFilter : '',
+    kind: state.standardFilter === 'pack' ? 'pack' : 'shop',
+    ...(prefill || {}),
   };
+  if (type === 'recipe' && !COURSES.some((c) => c.id === r.course)) r.course = guessCourse(r.name);
   const box = openSheet(`
     <form class="editor">
-      <h2>${prefill ? 'Importiertes Rezept prüfen' : isNew ? (type === 'recipe' ? 'Neues Gericht' : 'Neuer Standardeinkauf') : 'Bearbeiten'}</h2>
+      <h2>${prefill ? 'Importiertes Rezept prüfen' : isNew ? (type === 'recipe' ? 'Neues Gericht' : 'Neuer Standard') : 'Bearbeiten'}</h2>
       ${prefill ? `<p class="muted small-text">Bitte kurz prüfen: Namen, Mengen und welche Zutaten optional sind. ${prefill.source ? `Quelle: ${esc(hostOf(prefill.source))}` : ''}</p>` : ''}
       <label class="field"><span>Name</span>
         <input class="input" name="rname" value="${esc(r.name)}" required autocomplete="off"
-          placeholder="${type === 'recipe' ? 'z. B. Gemüsecurry' : 'z. B. Grillabend'}"></label>
+          placeholder="${type === 'recipe' ? 'z. B. Gemüsecurry' : 'z. B. Grillabend oder Campingurlaub'}"></label>
+      ${type === 'recipe' ? `
+      <label class="field"><span>Kategorie</span>
+        <select class="input" name="course">${COURSES.map((c) => `<option value="${c.id}" ${c.id === r.course ? 'selected' : ''}>${c.ico} ${esc(c.name)}</option>`).join('')}</select></label>` : `
+      <label class="field"><span>Art</span>
+        <select class="input" name="kind">
+          <option value="shop" ${r.kind !== 'pack' ? 'selected' : ''}>🛒 Einkauf (für Einkaufslisten)</option>
+          <option value="pack" ${r.kind === 'pack' ? 'selected' : ''}>🎒 Packliste (zum Einpacken)</option>
+        </select></label>`}
       ${type === 'recipe' ? `
       <label class="field"><span>Zubereitungsdauer (Minuten)</span>
         <input class="input" name="duration" type="number" inputmode="numeric" min="0" value="${r.duration ?? ''}" placeholder="z. B. 30"></label>` : ''}
-      <h3>${type === 'recipe' ? 'Zutaten' : 'Artikel'}</h3>
+      <h3 data-itemhead>${type === 'recipe' ? 'Zutaten' : r.kind === 'pack' ? 'Sachen' : 'Artikel'}</h3>
       <p class="muted small-text">„optional“ = beim Hinzufügen zunächst nicht ausgewählt.</p>
       <div class="ing-rows">${r.ingredients.map(ingredientRow).join('')}</div>
-      <button type="button" class="btn ghost wide" data-addrow>＋ ${type === 'recipe' ? 'Zutat' : 'Artikel'} hinzufügen</button>
+      <button type="button" class="btn ghost wide" data-addrow>＋ ${type === 'recipe' ? 'Zutat' : 'Eintrag'} hinzufügen</button>
       ${type === 'recipe' ? `
       <h3>Zubereitung</h3>
       <p class="muted small-text">Ein Schritt pro Feld, in der Reihenfolge des Kochens. Mit ↑↓ verschieben.</p>
@@ -1238,6 +1378,16 @@ function openRecipeEditor(type, recipe = null, { onSaved, onDeleted, prefill } =
     </form>`, { full: true });
 
   const rows = $('.ing-rows', box);
+  const form = $('form', box);
+  // Packlisten brauchen keine Supermarkt-Kategorien
+  const syncKind = () => {
+    if (!form.kind) return;
+    const pack = form.kind.value === 'pack';
+    form.classList.toggle('pack-mode', pack);
+    $('[data-itemhead]', box).textContent = pack ? 'Sachen' : 'Artikel';
+  };
+  if (form.kind) form.kind.addEventListener('change', syncKind);
+  syncKind();
   const addRow = (focus) => {
     rows.insertAdjacentHTML('beforeend', ingredientRow());
     if (focus) $('input[name=name]', rows.lastElementChild).focus();
@@ -1303,7 +1453,7 @@ function openRecipeEditor(type, recipe = null, { onSaved, onDeleted, prefill } =
       const iname = $('input[name=name]', row).value.trim();
       if (!iname) return null;
       const sel = $('select[name=cat]', row);
-      if (sel.dataset.touched) state.learned[norm(iname)] = sel.value;
+      if (sel.dataset.touched && !(f.kind && f.kind.value === 'pack')) state.learned[norm(iname)] = sel.value;
       learnSuggestion(iname);
       return {
         id: old.get(norm(iname)) || uid(),
@@ -1314,6 +1464,8 @@ function openRecipeEditor(type, recipe = null, { onSaved, onDeleted, prefill } =
     }).filter(Boolean);
     const duration = f.duration && f.duration.value !== '' ? Math.max(0, parseInt(f.duration.value, 10) || 0) : null;
     const extra = {};
+    if (f.course) extra.course = f.course.value;
+    if (f.kind) extra.kind = f.kind.value;
     if (steps) {
       extra.steps = $$('.step-row', steps).map((row) => ({
         id: uid(),
@@ -1341,10 +1493,10 @@ function openRecipeEditor(type, recipe = null, { onSaved, onDeleted, prefill } =
 function openItemEditor(list, item) {
   const box = openSheet(`
     <form>
-      <h2>Artikel bearbeiten</h2>
+      <h2>Bearbeiten</h2>
       <label class="field"><span>Name</span><input class="input" name="name" value="${esc(item.name)}" autocomplete="off"></label>
       <label class="field"><span>Menge</span><input class="input" name="qty" value="${esc(item.qty)}" autocomplete="off"></label>
-      <label class="field"><span>Kategorie</span><select class="input" name="cat">${catOptions(catById(item.cat) ? item.cat : 'other')}</select></label>
+      <label class="field" ${listKind(list) === 'pack' ? 'hidden' : ''}><span>Kategorie</span><select class="input" name="cat">${catOptions(catById(item.cat) ? item.cat : 'other')}</select></label>
       ${item.from ? `<p class="muted">Aus: ${esc(item.from)}</p>` : ''}
       <div class="btn-row">
         <button type="button" class="btn danger" data-delete>Löschen</button>
@@ -1372,15 +1524,19 @@ function openListMenu() {
   const list = activeList();
   const box = openSheet(`
     <h2>${esc(list.name)}</h2>
+    <p class="muted">${LIST_KINDS[listKind(list)].ico} ${LIST_KINDS[listKind(list)].name}</p>
     <button class="btn ghost wide" data-a="rename">Umbenennen</button>
-    <button class="btn ghost wide" data-a="clear">Alle Artikel entfernen</button>
+    <button class="btn ghost wide" data-a="kind">Ändern in ${listKind(list) === 'pack' ? 'Einkaufsliste' : 'Packliste'}</button>
+    <button class="btn ghost wide" data-a="clear">Alle Einträge entfernen</button>
     ${state.lists.length > 1 ? '<button class="btn danger wide" data-a="delete">Liste löschen</button>' : ''}
     <button class="btn ghost wide" data-a="close">Schließen</button>`);
   box.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-a]');
     if (!a) return;
     const act = a.dataset.a;
-    if (act === 'rename') {
+    if (act === 'kind') {
+      list.kind = listKind(list) === 'pack' ? 'shop' : 'pack';
+    } else if (act === 'rename') {
       const name = await askText('Liste umbenennen', list.name);
       if (!name) return;
       list.name = name;
@@ -1503,9 +1659,9 @@ main.addEventListener('change', async (e) => {
     const v = e.target.value;
     if (v === '__new') {
       e.target.value = state.activeListId;
-      const name = await askText('Neue Liste', '', 'z. B. Drogerie');
-      if (!name) return;
-      const l = { id: uid(), name, items: [] };
+      const res = await askNewList();
+      if (!res) return;
+      const l = { id: uid(), name: res.name, kind: res.kind, items: [] };
       state.lists.push(l);
       state.activeListId = l.id;
     } else {
@@ -1524,6 +1680,12 @@ main.addEventListener('input', (e) => {
 main.addEventListener('click', async (e) => {
   const sortBtn = e.target.closest('[data-sort]');
   if (sortBtn) { state.sort[ui.view] = sortBtn.dataset.sort; commit(); return; }
+  const filterBtn = e.target.closest('[data-filter]');
+  if (filterBtn && (ui.view === 'recipe' || ui.view === 'standard')) {
+    state[ui.view === 'recipe' ? 'recipeFilter' : 'standardFilter'] = filterBtn.dataset.filter;
+    commit();
+    return;
+  }
 
   const t = e.target.closest('[data-act]');
   if (!t) return;
@@ -1548,11 +1710,15 @@ main.addEventListener('click', async (e) => {
     case 'toggleDone': ui.doneOpen = !ui.doneOpen; render(); break;
     case 'finish': {
       const n = list.items.filter((i) => i.checked).length;
-      if (!(await confirmDialog(`Einkauf abschließen? ${n} erledigte Artikel werden endgültig gelöscht.`, 'Abschließen', true))) return;
+      const k = LIST_KINDS[listKind(list)];
+      const question = listKind(list) === 'pack'
+        ? `Packen abschließen? ${n} eingepackte Sachen werden aus der Liste entfernt.`
+        : `Einkauf abschließen? ${n} erledigte Artikel werden endgültig gelöscht.`;
+      if (!(await confirmDialog(question, 'Abschließen', true))) return;
       list.items = list.items.filter((i) => !i.checked);
       ui.doneOpen = false;
       commit();
-      toast('Einkauf abgeschlossen 🎉');
+      toast(k.finished);
       break;
     }
     case 'listMenu': openListMenu(); break;
